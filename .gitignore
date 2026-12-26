@@ -4,7 +4,6 @@ dist
 .env.local
 .env.*.local
 load/results/*.json
-RESULTS.md
 *.log
 .DS_Store
 .claude/

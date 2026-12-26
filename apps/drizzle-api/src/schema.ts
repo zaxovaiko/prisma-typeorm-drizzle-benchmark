@@ -54,17 +54,16 @@ export const relations = defineRelations(schema, (r) => ({
   posts: {
     author: r.one.users({ from: r.posts.authorId, to: r.users.id }),
     comments: r.many.comments(),
-    postCategories: r.many.postCategories(),
+    categories: r.many.categories({
+      from: r.posts.id.through(r.postCategories.b),
+      to: r.categories.id.through(r.postCategories.a),
+    }),
   },
   comments: {
     post: r.one.posts({ from: r.comments.postId, to: r.posts.id }),
     author: r.one.users({ from: r.comments.authorId, to: r.users.id }),
   },
   categories: {
-    postCategories: r.many.postCategories(),
-  },
-  postCategories: {
-    post: r.one.posts({ from: r.postCategories.a, to: r.posts.id }),
-    category: r.one.categories({ from: r.postCategories.b, to: r.categories.id }),
+    posts: r.many.posts(),
   },
 }));

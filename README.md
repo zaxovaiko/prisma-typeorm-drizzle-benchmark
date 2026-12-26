@@ -1,96 +1,92 @@
-# Prisma vs TypeORM vs Drizzle Performance Bench
+# Prisma 7 vs Prisma 8 vs TypeORM vs Drizzle Performance Bench
 
-Reproducible head-to-head benchmark of NestJS + Prisma 7 vs NestJS + TypeORM 0.3 vs NestJS + Drizzle (v1 RC) on identical Postgres schema, identical workload, identical resource limits. Live Grafana dashboards via k6 → Prometheus, plus post-run charts via `scripts/charts-from-pg.ts`.
+Four NestJS APIs with the same 12 endpoints, one per ORM, against the same Postgres schema, data and load, each with the same CPU and memory limits.
 
-**📖 Full write-up + analysis**: [zaxovaiko.me/posts/prisma-vs-typeorm-vs-drizzle-deep-dive](https://www.zaxovaiko.me/posts/prisma-vs-typeorm-vs-drizzle-deep-dive)
+Full write-up: [dyvertex.com/blog/prisma-vs-typeorm-vs-drizzle-deep-dive](https://dyvertex.com/blog/prisma-vs-typeorm-vs-drizzle-deep-dive)
 
-## Final results
+## Correction, December 2026
 
-12 scenarios, RUNS=1, Railway Hobby tier (8 vCPU / 8 GB shared), 2k users / 20k posts / 100k comments seed. Lower p95 = better. Lower RSS = better. Drizzle on `1.0.0-rc.1`.
+The table published here in May 2026 was wrong, including the headline that Drizzle ran `complex-filter` 28x faster. That endpoint returned a 500 on every request, and the runner read the wrong field and stored 0% errors. `n-plus-1` failed the same way in Drizzle and Prisma, some endpoints returned different data, and the cleanup after `bulk-insert` never ran. The old numbers are in the git history. Don't quote them, and don't compare them with the ones below: the hardware and the load shape are different.
 
-| Scenario | Prisma p95 | TypeORM p95 | Drizzle v1 p95 | Prisma RSS | TypeORM RSS | Drizzle RSS | Winner |
-|---|---:|---:|---:|---:|---:|---:|---|
-| simple-lookup | 234ms | **150ms** | 151ms | 255 MB | 230 MB | 216 MB | TypeORM (Drizzle tied) |
-| relations | 339ms | **221ms** | 363ms | 679 MB | 344 MB | 360 MB | TypeORM |
-| pagination | **339ms** | 662ms | 618ms | 931 MB | 339 MB | 348 MB | Prisma |
-| fulltext | 8694ms | 8614ms | 8693ms | 135 MB | 106 MB | 101 MB | tie (~1%) |
-| n+1 | 201ms | **188ms** | 437ms | 311 MB | 215 MB | 267 MB | TypeORM |
-| bulk-insert | 70ms | **17ms** | 18ms | 239 MB | 231 MB | 205 MB | TypeORM (Drizzle tied) |
-| deep-nested | 166ms | **132ms** | 855ms | 688 MB | 324 MB | 334 MB | TypeORM |
-| raw-aggregation | **14082ms** | 33986ms | 20315ms | 125 MB | 103 MB | 101 MB | Prisma |
-| cursor | 587ms | 294ms | **274ms** | 358 MB | 347 MB | 321 MB | Drizzle |
-| complex-filter | 42530ms | 59996ms | **2115ms** | 122 MB | 105 MB | 267 MB | **Drizzle (28x faster)** |
-| delete | 502ms | 84ms | **77ms** | 236 MB | 215 MB | 203 MB | Drizzle |
-| transaction | 221ms | **115ms** | 116ms | 297 MB | 229 MB | 222 MB | TypeORM (Drizzle tied) |
+## Results
 
-**Score**: TypeORM 6, Drizzle v1 3, Prisma 2, fulltext tied. Memory: Drizzle wins 7/12, TypeORM 5/12.
+Median p95 in ms over 3 runs, lower is better. Min-max, throughput and memory are in [`RESULTS.md`](./RESULTS.md), the raw runs in [`results/`](./results).
 
-**Headline finding**: Drizzle v1 RC's `complex-filter` runs in **2.1 seconds** while TypeORM grinds for **60 seconds** on the same workload. Drizzle's filter-object syntax produces a tighter EXISTS subquery the planner handles efficiently.
+| Scenario | Prisma 7 | Prisma 8 | TypeORM | Drizzle |
+|---|---:|---:|---:|---:|
+| simple-lookup | 75 | 118 | 67 | 94 |
+| relations | 144 | 345 | 149 | 287 |
+| pagination | 474 | 895 | 887 | 460 |
+| fulltext | 9534 | 9489 | 9606 | 9658 |
+| n-plus-1 | 43 | 102 | 27 | 23 |
+| bulk-insert | 25 | 10 | 9 | 9 |
+| deep-nested | 5939 | 5127 | 782 | 509 |
+| raw-aggregation | 249 | 264 | 250 | 250 |
+| cursor | 193 | 432 | 173 | 199 |
+| complex-filter | 91 | 229 | 84 | 83 |
+| delete | 68 | 75 | 54 | 51 |
+| transaction | 61 | 85 | 23 | 25 |
 
-**Other key surprises** (full discussion in the blog post):
-- Drizzle v1 RC closed major gaps vs 0.44.7: relations -53%, pagination -54%, deep-nested -42%, complex-filter -96%.
-- Prisma's `delete` is **6x slower** than the others thanks to `title::text LIKE` casting (kills `text_pattern_ops` index).
-- TypeORM's raw-aggregation outlier (33s vs ~14-20s for the other two) on identical raw SQL — likely connection-pool contention; flagged as suspect.
-- Apparent v1 RC regression on `raw-aggregation` (90% slower than 0.44.7) turned out to be system noise on Postgres — *all three ORMs* got slower between runs. Source inspection confirmed no meaningful Drizzle code change in the raw-execute path. Treated as run-to-run variance.
+- Prisma 8 has a higher p95 than Prisma 7 in 7 of the 12 scenarios, by 1.4x to 2.5x, with no overlap between runs.
+- Prisma 8 is about 2.5x faster than Prisma 7 in `bulk-insert`, level with TypeORM and Drizzle. In `deep-nested` it serves 3.9x more requests, but its p95 overlaps with Prisma 7 and it stays behind the other two.
+- `fulltext` and `raw-aggregation` are ties. All four run nearly the same SQL there and Postgres is the limit.
+- Prisma 8 had the highest peak RSS in all 12 scenarios.
+- Where the min-max ranges overlap, treat it as a tie. TypeORM and Drizzle overlap in most of the scenarios.
 
-## Quickstart (local Docker)
+## Run it
 
 ```bash
 cp .env.example .env
 pnpm install
-pnpm up                      # postgres + 3 APIs + observability stack
-pnpm seed                    # default sizes; override via N_USERS / N_POSTS / N_COMMENTS env
-pnpm bench                   # runs all scenarios, alternating P/T/D
-pnpm report                  # writes RESULTS.md
+pnpm bench
 ```
 
-Live Grafana: http://localhost:3030 (anonymous Admin) → "API Perf" dashboard.
+It seeds 2,000 users, 20,000 posts and 100,000 comments, runs everything and rebuilds `RESULTS.md` and `RESULTS.html`. Set `POSTGRES_HOST_PORT` if 5432 is taken. The Docker VM needs at least 6 CPUs. On an idle machine it takes a bit over an hour. On a busy one it takes much longer, because noisy measurements are thrown away and repeated.
 
-## Quickstart (Railway)
+`pnpm up` starts the four APIs with Prometheus and Grafana (http://localhost:3030) if you want to look around.
 
-See [`RAILWAY.md`](./RAILWAY.md). The numbers above were collected on Railway's Hobby tier so they reflect realistic small-SaaS production hardware, not laptop perf.
+[`RAILWAY.md`](./RAILWAY.md) describes the May 2026 setup.
 
 ## Stack
 
-- NestJS 11 + Node 24 (Alpine Docker)
-- Prisma 7 (`@prisma/adapter-pg`)
-- TypeORM 0.3.28 (`@nestjs/typeorm` 11)
-- Drizzle `1.0.0-rc.1` (`drizzle-orm/node-postgres`, relational query API with `defineRelations`)
-- PostgreSQL 18
-- k6 (Prometheus remote-write + summary-export to Postgres)
-- Prometheus + Grafana + postgres_exporter + cAdvisor
+- NestJS 11, Node 24 (Alpine)
+- Prisma 7.10.1 (`@prisma/client`, `@prisma/adapter-pg`)
+- Prisma 8.0.1 (`@prisma/orm-postgres`)
+- TypeORM 0.3.31
+- Drizzle 1.0.0-rc.1 (`drizzle-orm/node-postgres`, `defineRelations`)
+- PostgreSQL 18, k6
 
 ## Scenarios
 
-1. `GET /users/:id` — simple lookup
-2. `GET /posts/:id/full` — relations (post + author + comments + categories)
-3. `GET /posts` — offset pagination + count
-4. `GET /search?q=X` — tsvector full-text
-5. `GET /users/:id/feed` — N+1 trap (window-fn fix)
-6. `POST /posts/bulk` — 20-row INSERT
-7. `GET /categories/tree` — 3-level eager load
-8. `GET /raw/top-authors` — GROUP BY raw SQL
-9. `GET /posts/cursor` — keyset pagination
-10. `GET /posts/filter` — OR + range + EXISTS
-11. `POST /posts/delete-by-author/:id` — bulk DELETE
-12. `POST /tx/post-with-comments` — atomic transaction
+1. `GET /users/:id` - simple lookup
+2. `GET /posts/:id/full` - relations (post + author + comments + categories)
+3. `GET /posts` - offset pagination + count
+4. `GET /search?q=X` - tsvector full-text
+5. `GET /users/:id/feed` - N+1 trap (window function)
+6. `POST /posts/bulk` - 20-row INSERT
+7. `GET /categories/tree` - 3-level eager load
+8. `GET /raw/top-authors` - GROUP BY raw SQL
+9. `GET /posts/cursor` - keyset pagination
+10. `GET /posts/filter` - OR + range + EXISTS
+11. `POST /posts/delete-by-author/:id` - bulk DELETE
+12. `POST /tx/post-with-comments` - atomic transaction
 
-## Fairness rules
+## How it's measured
 
-- Identical container resource limits (Railway Hobby)
-- Same seed data, byte-for-byte identical via raw SQL
-- `VACUUM ANALYZE` before each run
-- 30s warmup, 60s measure, 10s cooldown, alternating P/T/D order
-- Same connection pool size (20)
-- Production builds (`NODE_ENV=production`), logging off on hot paths
-- `pg_stat_statements` enabled per DB so emitted SQL is auditable
+- Postgres gets 3 CPU cores and 2 GB, each API gets the same single core and 1 GB, k6 gets 2 cores. Only one API is under load at a time.
+- Connection pool of 20 everywhere, production builds.
+- Before any load the runner compares the responses of all four APIs and stops on a difference. A run with a failed request isn't saved.
+- Each measurement is 3 s of warm-up and 15 s at a constant number of virtual users (20 to 500, depending on the scenario).
+- The ORM order rotates between scenarios.
+- Reads run on one untouched database. Every round of writes gets a freshly seeded one, because the writes grow the tables by millions of rows.
+- Around each measurement k6 hits `/health` for 3 s. If that is more than 15% below the best value seen, the machine was busy and the measurement is repeated.
 
-## Methodology caveats
+## Caveats
 
-- `RUNS=1`: enough for stable p95s on busy scenarios but the slow ones (`fulltext`, `raw-aggregation`, `complex-filter` ~10 RPS each) have run-to-run noise. Treat sub-10% gaps as ties.
-- Single-instance Postgres, no replicas, no PgBouncer.
-- Latency includes ORM CPU + JSON serialization + NestJS request lifecycle (by design — it's what users feel).
-- 20k posts is "medium." `LATERAL`+`json_agg` may scale better at 1M+ rows.
-- Drizzle on `1.0.0-rc.1` not GA — minor changes possible before 1.0 stable.
-
-Full reasoning + the Prisma optimization checklist that closes most of the gap is in the [blog post](https://www.zaxovaiko.me/posts/prisma-vs-typeorm-vs-drizzle-deep-dive).
+- These numbers come from Docker on a laptop (Apple M3 Pro, OrbStack VM with 6 CPUs and 8 GB). They compare the ORMs with each other and say nothing about absolute production latency.
+- The API core is the bottleneck in most scenarios, so this mostly measures the CPU cost of the ORM. With spare API CPU the gaps could be smaller.
+- `fulltext` runs at about 11 requests per second, so each run has few samples.
+- TypeORM has no per-parent limit for nested relations, so `deep-nested` uses two hand-written window queries there. Prisma 7 counts comments in `pagination` with raw SQL, and `n-plus-1` uses a raw window query.
+- The reads were collected in two sittings on the same database, because the machine got busy in between.
+- Discarded attempts at `transaction` still insert rows, so its tables weren't exactly the same size.
+- Drizzle is a release candidate and Prisma 8 is a new major. Both may change.

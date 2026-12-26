@@ -1,5 +1,7 @@
 # Running benchmark on Railway
 
+This is the May 2026 setup with three ORMs. The current numbers come from local Docker, see the README. Prisma 8 (`apps/prisma8-api`, port 3004) needs its own service, a `bench_prisma8` database, `DATABASE_URL_PRISMA8`, and `PRISMA8_API_URL` on `k6-runner`.
+
 ## Why
 Local laptop battery + thermal throttling skew results. Railway gives stable CPU/RAM and runs k6 in same private network as APIs (sub-ms latency).
 

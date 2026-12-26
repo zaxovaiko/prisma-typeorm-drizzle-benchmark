@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Param, ParseIntPipe, Post as HttpPost, Query } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { User } from './entities/user.entity';
 import { Post } from './entities/post.entity';
 import { Comment } from './entities/comment.entity';
@@ -38,7 +39,6 @@ export class BenchController {
       .leftJoinAndSelect('comments.author', 'commentAuthor')
       .where('p.id = :id', { id })
       .orderBy('comments.createdAt', 'DESC')
-      .limit(20)
       .getOne();
   }
 
@@ -83,7 +83,7 @@ export class BenchController {
     // Single query for last 3 comments per post via window function
     const rows: any[] = await this.ds.query(
       `SELECT * FROM (
-         SELECT c.*, ROW_NUMBER() OVER (PARTITION BY c."postId" ORDER BY c."createdAt" DESC) rn
+         SELECT c.*, ROW_NUMBER() OVER (PARTITION BY c."postId" ORDER BY c."createdAt" DESC)::int rn
          FROM "Comment" c WHERE c."postId" = ANY($1::int[])
        ) t WHERE rn <= 3`,
       [postIds],
@@ -112,15 +112,34 @@ export class BenchController {
 
   // 7. Deep nested
   @Get('categories/tree')
-  categoriesTree() {
-    return this.categories
-      .createQueryBuilder('c')
-      .leftJoinAndSelect('c.posts', 'p')
-      .leftJoinAndSelect('p.author', 'author')
-      .leftJoinAndSelect('p.comments', 'comments')
-      .leftJoinAndSelect('comments.author', 'commentAuthor')
-      .limit(20)
-      .getMany();
+  async categoriesTree() {
+    const categories = await this.categories.find({ take: 20 });
+    const links: { categoryId: number; postId: number }[] = await this.ds.query(
+      `SELECT "A" AS "categoryId", "B" AS "postId" FROM (
+         SELECT l.*, ROW_NUMBER() OVER (PARTITION BY l."A") rn
+         FROM "_PostCategories" l WHERE l."A" = ANY($1::int[])
+       ) t WHERE rn <= 5`,
+      [categories.map((c) => c.id)],
+    );
+    const postIds = links.map((l) => l.postId);
+    const commentIds: { id: number }[] = await this.ds.query(
+      `SELECT id FROM (
+         SELECT c.id, ROW_NUMBER() OVER (PARTITION BY c."postId") rn
+         FROM "Comment" c WHERE c."postId" = ANY($1::int[])
+       ) t WHERE rn <= 3`,
+      [postIds],
+    );
+    const [posts, comments] = await Promise.all([
+      this.posts.find({ where: { id: In(postIds) }, relations: { author: true } }),
+      this.comments.find({ where: { id: In(commentIds.map((c) => c.id)) }, relations: { author: true } }),
+    ]);
+    const postById = new Map(
+      posts.map((p) => [p.id, { ...p, comments: comments.filter((c) => c.postId === p.id) }]),
+    );
+    return categories.map((c) => ({
+      ...c,
+      posts: links.filter((l) => l.categoryId === c.id).map((l) => postById.get(l.postId)),
+    }));
   }
 
   // 8. Raw aggregation
@@ -162,7 +181,7 @@ export class BenchController {
   // 11. Delete - bulk delete by predicate (idempotent)
   @HttpPost('posts/delete-by-author/:id')
   async deleteByAuthor(@Param('id', ParseIntPipe) id: number) {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const data = Array.from({ length: 5 }, (_, i) => ({
       title: `del-${id}-${stamp}-${i}`,
       body: 'x',
