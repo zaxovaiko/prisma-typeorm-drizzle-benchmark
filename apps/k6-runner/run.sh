@@ -9,7 +9,9 @@ set -euo pipefail
 
 READS=(simple-lookup relations pagination fulltext n-plus-1 deep-nested raw-aggregation cursor complex-filter)
 WRITES=(delete transaction bulk-insert)
+PREPARED=(simple-lookup relations pagination deep-nested cursor complex-filter)
 ORMS=(prisma prisma8 typeorm drizzle)
+PREPARED_ORMS=(prisma prisma-named prisma8 prisma8-prepared typeorm drizzle drizzle-prepared)
 RUNS=${RUNS:-3}
 WARM_SECONDS=${WARM_SECONDS:-3}
 HOLD_SECONDS=${HOLD_SECONDS:-15}
@@ -24,6 +26,10 @@ api_url() {
     prisma8) echo "$PRISMA8_API_URL" ;;
     typeorm) echo "$TYPEORM_API_URL" ;;
     drizzle) echo "$DRIZZLE_API_URL" ;;
+    prisma-named)     echo "$PRISMA_NAMED_API_URL" ;;
+    prisma8-prepared) echo "$PRISMA8_API_URL/prepared" ;;
+    prisma8-sql)      echo "$PRISMA8_API_URL/prepared-sql" ;;
+    drizzle-prepared) echo "$DRIZZLE_API_URL/prepared" ;;
   esac
 }
 
@@ -43,6 +49,18 @@ response_shape() {
   fetch "$url/posts/cursor?cursor=900&limit=50" | jq -c '(if type == "array" then . else .items end) | map(.id)'
   fetch "$url/posts/filter?term=alpha" | jq -c 'length'
   fetch -X POST "$url/posts/delete-by-author/5" | jq -c '.deleted'
+}
+
+prepared_shape() {
+  local url="$1" id
+  for id in 5 10 15 20 25; do
+    fetch "$url/users/$id" | jq -c '[.id, .email, .name]'
+    fetch "$url/posts/$id/full" | jq -c '[.id, .author.email, ([.comments[] | [.id, .author.id]] | sort), ([.categories[].id] | sort)]'
+  done
+  fetch "$url/posts?page=2&limit=50" | jq -c '(if type == "array" then . else .items end) | [length, (map(.author.id != null and .commentsCount != null) | all)]'
+  fetch "$url/categories/tree" | jq -c '[length, ([.[].posts | length] | add), ([.[].posts[].comments | length] | add)]'
+  fetch "$url/posts/cursor?cursor=900&limit=50" | jq -c '(if type == "array" then . else .items end) | map([.id, .authorId])'
+  fetch "$url/posts/filter?term=alpha" | jq -c 'map(.id)'
 }
 
 echo "==> waiting for APIs"
@@ -118,8 +136,9 @@ measure() {
   echo "==> [$round/$RUNS] [$orm] $scenario"
   export BASE_URL="$base_url" ORM="$orm" SCENARIO="$scenario"
   HOLD_SECONDS="$WARM_SECONDS" k6 run --quiet scenarios.js >/dev/null 2>&1 || true
+  local metrics_url="${base_url%/prepared*}/metrics"
   local mem_log; mem_log=$(mktemp)
-  ( while true; do curl -sf "$base_url/metrics" 2>/dev/null | jq '.rss_mb' >> "$mem_log" 2>/dev/null || true; sleep 1; done ) &
+  ( while true; do curl -sf "$metrics_url" 2>/dev/null | jq '.rss_mb' >> "$mem_log" 2>/dev/null || true; sleep 1; done ) &
   local mem_pid=$! k6_status=0
   HOLD_SECONDS="$HOLD_SECONDS" k6 run --summary-export="$out" --quiet scenarios.js || k6_status=$?
   kill "$mem_pid" 2>/dev/null || true
@@ -166,6 +185,16 @@ for orm in "${ORMS[@]}"; do
 done
 cat "/tmp/shape-${ORMS[0]}"
 
+if [ "${GROUP:-all}" = prepared ]; then
+  for orm in "${PREPARED_ORMS[@]}"; do
+    prepared_shape "$(api_url "$orm")" > "/tmp/prepared-shape-$orm"
+    if ! diff "/tmp/prepared-shape-prisma" "/tmp/prepared-shape-$orm"; then
+      echo "$orm returns different data than prisma"
+      exit 1
+    fi
+  done
+fi
+
 TURN=${FIRST_TURN:-0}
 STEADY=0
 BASELINE_RPS=$(psql "$DATABASE_URL" -qtA -c "SELECT greatest(floor(max(reference_rps)), ${KNOWN_REFERENCE_RPS:-0})::int FROM bench_runs;")
@@ -173,6 +202,10 @@ for _ in 1 2 3 4 5; do machine_is_steady || true; done
 case "${GROUP:-all}" in
   reads)  run_group "${READS[@]}" ;;
   writes) run_group "${WRITES[@]}" ;;
+  prepared)
+    ORMS=("${PREPARED_ORMS[@]}"); run_group "${PREPARED[@]}"
+    ORMS=(prisma8-sql); run_group simple-lookup
+    ;;
   all)    run_group "${READS[@]}"; run_group "${WRITES[@]}" ;;
 esac
 

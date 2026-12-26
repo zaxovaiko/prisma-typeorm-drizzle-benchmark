@@ -8,6 +8,7 @@
     "down": "docker compose down -v",
     "seed": "tsx load/seed/seed.ts",
     "bench": "bash scripts/bench-all.sh",
+    "bench:prepared": "bash scripts/bench-prepared.sh",
     "report": "tsx scripts/report.ts"
   },
   "devDependencies": {
