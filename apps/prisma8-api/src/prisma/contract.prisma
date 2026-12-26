@@ -1,0 +1,59 @@
+// use prisma-8
+
+capabilities {
+  +postgres17
+  +postgresDriver
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique
+  name      String?
+  createdAt DateTime(storage: timestamp) @default(now())
+  posts     Post[]
+  comments  Comment[]
+}
+
+model Post {
+  id         Int        @id @default(autoincrement())
+  title      String
+  body       String
+  authorId   Int
+  createdAt  DateTime(storage: timestamp) @default(now())
+  author     User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments   Comment[]
+  categories Category[]
+
+  @@index([authorId])
+  @@index([createdAt])
+}
+
+model Comment {
+  id        Int      @id @default(autoincrement())
+  body      String
+  postId    Int
+  authorId  Int
+  createdAt DateTime(storage: timestamp) @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([authorId])
+}
+
+model Category {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  posts Post[]
+}
+
+model PostCategory {
+  categoryId Int      @map("A")
+  postId     Int      @map("B")
+  post       Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([categoryId, postId])
+  @@index([postId])
+  @@map("_PostCategories")
+}

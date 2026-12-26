@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { and, eq, ilike, inArray, like, or, sql } from 'drizzle-orm';
 import { DrizzleService } from './drizzle.service';
@@ -34,9 +35,7 @@ export class BenchController {
           orderBy: { createdAt: 'desc' },
           limit: 20,
         },
-        postCategories: {
-          with: { category: true },
-        },
+        categories: true,
       },
     });
   }
@@ -63,7 +62,7 @@ export class BenchController {
     return rows.map((p) => ({ ...p, commentsCount: byPost.get(p.id) ?? 0 }));
   }
 
-  // 4. Full-text search - identical raw SQL across all 3 ORMs
+  // 4. Full-text search
   @Get('search')
   async search(@Query('q') q: string) {
     if (!q) return [];
@@ -88,8 +87,8 @@ export class BenchController {
     const ids = userPosts.map((p) => p.id);
     const result = await this.db.execute(sql`
       SELECT * FROM (
-        SELECT c.*, ROW_NUMBER() OVER (PARTITION BY c."postId" ORDER BY c."createdAt" DESC) rn
-        FROM "Comment" c WHERE c."postId" = ANY(${ids}::int[])
+        SELECT c.*, ROW_NUMBER() OVER (PARTITION BY c."postId" ORDER BY c."createdAt" DESC)::int rn
+        FROM "Comment" c WHERE c."postId" = ANY(${sql.param(ids)}::int[])
       ) t WHERE rn <= 3
     `);
     const byPost = new Map<number, any[]>();
@@ -119,17 +118,13 @@ export class BenchController {
   categoriesTree() {
     return this.db.query.categories.findMany({
       with: {
-        postCategories: {
+        posts: {
           limit: 5,
           with: {
-            post: {
-              with: {
-                author: true,
-                comments: {
-                  limit: 3,
-                  with: { author: true },
-                },
-              },
+            author: true,
+            comments: {
+              limit: 3,
+              with: { author: true },
             },
           },
         },
@@ -138,7 +133,7 @@ export class BenchController {
     });
   }
 
-  // 8. Raw aggregation - identical SQL across all 3 ORMs
+  // 8. Raw aggregation
   @Get('raw/top-authors')
   async topAuthors() {
     const result = await this.db.execute(sql`
@@ -174,7 +169,8 @@ export class BenchController {
           { OR: [{ title: { ilike: pattern } }, { body: { ilike: pattern } }] },
           { createdAt: { gte: since } },
           {
-            RAW: sql`EXISTS (SELECT 1 FROM "Post" pp WHERE pp."authorId" = ${posts.authorId} AND pp.id > 0)`,
+            RAW: (post: typeof posts) =>
+              sql`EXISTS (SELECT 1 FROM "Post" pp WHERE pp."authorId" = ${post.authorId} AND pp.id > 0)`,
           },
         ],
       } as any,
@@ -186,7 +182,7 @@ export class BenchController {
   // 11. Delete - bulk delete by predicate (idempotent)
   @Post('posts/delete-by-author/:id')
   async deleteByAuthor(@Param('id', ParseIntPipe) id: number) {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const data = Array.from({ length: 5 }, (_, i) => ({
       title: `del-${id}-${stamp}-${i}`,
       body: 'x',

@@ -41,8 +41,8 @@ export class Post {
   @ManyToMany(() => Category, (c) => c.posts)
   @JoinTable({
     name: '_PostCategories',
-    joinColumn: { name: 'A', referencedColumnName: 'id' },
-    inverseJoinColumn: { name: 'B', referencedColumnName: 'id' },
+    joinColumn: { name: 'B', referencedColumnName: 'id' },
+    inverseJoinColumn: { name: 'A', referencedColumnName: 'id' },
   })
   categories: Category[];
 }

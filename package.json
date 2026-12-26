@@ -4,11 +4,11 @@
   "version": "0.1.0",
   "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "up": "docker compose up -d --build postgres prisma-api typeorm-api prometheus grafana postgres-exporter cadvisor",
+    "up": "docker compose up -d --build postgres prisma-api prisma8-api typeorm-api drizzle-api prometheus grafana postgres-exporter cadvisor",
     "down": "docker compose down -v",
     "seed": "tsx load/seed/seed.ts",
     "bench": "bash scripts/bench-all.sh",
-    "report": "tsx scripts/compare-report.ts"
+    "report": "tsx scripts/report.ts"
   },
   "devDependencies": {
     "@types/node": "^22.19.17",

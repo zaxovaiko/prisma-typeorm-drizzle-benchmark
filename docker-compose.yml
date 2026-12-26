@@ -1,14 +1,14 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
       - ./scripts/init-dbs.sql:/docker-entrypoint-initdb.d/init-dbs.sql:ro
     command:
       - "postgres"
@@ -23,10 +23,11 @@ services:
       interval: 2s
       timeout: 5s
       retries: 20
+    cpuset: "0-2"
+    shm_size: 256m
     deploy:
       resources:
         limits:
-          cpus: '4'
           memory: 2G
 
   prisma-api:
@@ -42,10 +43,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    cpuset: "3"
     deploy:
       resources:
         limits:
-          cpus: '2'
           memory: 1G
 
   typeorm-api:
@@ -61,10 +62,48 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    cpuset: "3"
     deploy:
       resources:
         limits:
-          cpus: '2'
+          memory: 1G
+
+  drizzle-api:
+    build:
+      context: ./apps/drizzle-api
+    environment:
+      NODE_ENV: production
+      PORT: ${DRIZZLE_API_PORT}
+      DATABASE_URL: ${DATABASE_URL_DRIZZLE}
+      DB_POOL_SIZE: ${DB_POOL_SIZE}
+    ports:
+      - "${DRIZZLE_API_PORT}:${DRIZZLE_API_PORT}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cpuset: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  prisma8-api:
+    build:
+      context: ./apps/prisma8-api
+    environment:
+      NODE_ENV: production
+      PORT: ${PRISMA8_API_PORT}
+      DATABASE_URL: ${DATABASE_URL_PRISMA8}
+      DB_POOL_SIZE: ${DB_POOL_SIZE}
+    ports:
+      - "${PRISMA8_API_PORT}:${PRISMA8_API_PORT}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cpuset: "3"
+    deploy:
+      resources:
+        limits:
           memory: 1G
 
   prometheus:
@@ -117,17 +156,24 @@ services:
     ports:
       - "8080:8080"
 
-  k6:
-    image: grafana/k6:latest
+  k6-runner:
+    build:
+      context: ./apps/k6-runner
     profiles: ["bench"]
+    cpuset: "4-5"
     environment:
+      PRISMA_API_URL: http://prisma-api:${PRISMA_API_PORT}
+      PRISMA8_API_URL: http://prisma8-api:${PRISMA8_API_PORT}
+      TYPEORM_API_URL: http://typeorm-api:${TYPEORM_API_PORT}
+      DRIZZLE_API_URL: http://drizzle-api:${DRIZZLE_API_PORT}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      RUNS: ${RUNS:-3}
+      WARM_SECONDS: ${WARM_SECONDS:-3}
+      HOLD_SECONDS: ${HOLD_SECONDS:-15}
+      N_USERS: ${N_USERS:-10000}
+      N_POSTS: ${N_POSTS:-100000}
       K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
       K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM: "true"
-    volumes:
-      - ./load/k6:/scripts:ro
-      - ./load/results:/results
-    entrypoint: ["sh", "-c"]
-    command: ["echo 'use scripts/bench-all.sh to run'"]
 
 volumes:
   pgdata:

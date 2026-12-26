@@ -7,6 +7,7 @@ const DBS = [
   process.env.DATABASE_URL_PRISMA ?? 'postgresql://bench:bench@localhost:5432/bench_prisma',
   process.env.DATABASE_URL_TYPEORM ?? 'postgresql://bench:bench@localhost:5432/bench_typeorm',
   process.env.DATABASE_URL_DRIZZLE ?? 'postgresql://bench:bench@localhost:5432/bench_drizzle',
+  process.env.DATABASE_URL_PRISMA8 ?? 'postgresql://bench:bench@localhost:5432/bench_prisma8',
 ];
 
 const N_USERS = Number(process.env.N_USERS ?? 10_000);
@@ -55,8 +56,8 @@ CREATE TABLE IF NOT EXISTS "Comment" (
 CREATE INDEX IF NOT EXISTS "Comment_postId_idx" ON "Comment"("postId");
 CREATE INDEX IF NOT EXISTS "Comment_authorId_idx" ON "Comment"("authorId");
 CREATE TABLE IF NOT EXISTS "_PostCategories" (
-  "A" INT NOT NULL REFERENCES "Post"(id) ON DELETE CASCADE,
-  "B" INT NOT NULL REFERENCES "Category"(id) ON DELETE CASCADE,
+  "A" INT NOT NULL REFERENCES "Category"(id) ON DELETE CASCADE,
+  "B" INT NOT NULL REFERENCES "Post"(id) ON DELETE CASCADE,
   PRIMARY KEY ("A", "B")
 );
 CREATE INDEX IF NOT EXISTS "_PostCategories_B_idx" ON "_PostCategories"("B");
@@ -156,7 +157,7 @@ async function seedDb(url: string) {
         const p = k * 4;
         placeholders.push(`($${p + 1},$${p + 2})`, `($${p + 3},$${p + 4})`);
       });
-      await c.query(`INSERT INTO "_PostCategories"("A","B") VALUES ${placeholders.join(',')} ON CONFLICT DO NOTHING`, params);
+      await c.query(`INSERT INTO "_PostCategories"("B","A") VALUES ${placeholders.join(',')} ON CONFLICT DO NOTHING`, params);
       linkBatch.length = 0;
     }
   }
@@ -168,7 +169,7 @@ async function seedDb(url: string) {
       const p = k * 4;
       placeholders.push(`($${p + 1},$${p + 2})`, `($${p + 3},$${p + 4})`);
     });
-    await c.query(`INSERT INTO "_PostCategories"("A","B") VALUES ${placeholders.join(',')} ON CONFLICT DO NOTHING`, params);
+    await c.query(`INSERT INTO "_PostCategories"("B","A") VALUES ${placeholders.join(',')} ON CONFLICT DO NOTHING`, params);
   }
   await c.query('COMMIT');
 

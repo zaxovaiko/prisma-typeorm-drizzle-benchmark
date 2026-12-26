@@ -16,38 +16,34 @@ const SEARCH_TERMS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'lambda', 's
 // the 20-conn pool well below 500 VUs, so they get smaller targets to measure
 // throughput at a fair load instead of timing out.
 const VU_PROFILES = {
-  'simple-lookup':   { warm: 100, peak: 500 },
-  'relations':       { warm: 100, peak: 500 },
-  'pagination':      { warm: 100, peak: 500 },
-  'raw-aggregation': { warm: 50,  peak: 200 },
-  'deep-nested':     { warm: 50,  peak: 200 },
-  'fulltext':        { warm: 25,  peak: 100 },
-  'n-plus-1':        { warm: 25,  peak: 100 },
-  'bulk-insert':     { warm: 5,   peak: 20  },
-  'cursor':          { warm: 100, peak: 500 },
-  'complex-filter':  { warm: 50,  peak: 200 },
-  'delete':          { warm: 25,  peak: 100 },
-  'transaction':     { warm: 25,  peak: 100 },
+  'simple-lookup':   500,
+  'relations':       500,
+  'pagination':      500,
+  'raw-aggregation': 200,
+  'deep-nested':     200,
+  'fulltext':        100,
+  'n-plus-1':        100,
+  'bulk-insert':     20,
+  'cursor':          500,
+  'complex-filter':  200,
+  'delete':          100,
+  'transaction':     100,
 };
 
-const profile = VU_PROFILES[SCENARIO] ?? { warm: 100, peak: 500 };
+const vus = VU_PROFILES[SCENARIO];
 
 export const options = {
   scenarios: {
     main: {
-      executor: 'ramping-vus',
-      startVUs: 0,
-      stages: [
-        { duration: '30s', target: profile.warm },
-        { duration: '60s', target: profile.peak },
-        { duration: '10s', target: 0 },
-      ],
-      gracefulStop: '5s',
+      executor: 'constant-vus',
+      vus,
+      duration: `${__ENV.HOLD_SECONDS || 15}s`,
+      gracefulStop: '30s',
     },
   },
   tags: { orm: ORM, scenario: SCENARIO },
   thresholds: {
-    http_req_failed: ['rate<0.05'],
+    http_req_failed: ['rate==0'],
   },
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(50)', 'p(95)', 'p(99)'],
 };

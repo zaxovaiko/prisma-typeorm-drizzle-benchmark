@@ -3,59 +3,38 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-SCENARIOS=(simple-lookup relations pagination fulltext n-plus-1 bulk-insert deep-nested raw-aggregation)
-RUNS=${RUNS:-3}
+set -a
+source .env
+set +a
 
-mkdir -p load/results
+export N_USERS=${N_USERS:-2000} N_POSTS=${N_POSTS:-20000} N_COMMENTS=${N_COMMENTS:-100000}
+export COMPOSE_PROJECT_NAME=${READS_PROJECT:-ormreads}
+HOST_DB="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:${POSTGRES_HOST_PORT:-5432}"
+OUT=results/local-reads.csv
+COLUMNS_SQL="orm, scenario, file, ran_at, avg_ms, p50_ms, p95_ms, p99_ms, rps, fail_pct, peak_rss_mb, reference_rps"
 
-echo "==> bringing stack up"
-docker compose up -d --build postgres prisma-api typeorm-api prometheus grafana postgres-exporter cadvisor
+echo "==> reads, one database for all rounds"
+docker compose up -d --build --wait postgres
+docker compose up -d --build prisma-api prisma8-api typeorm-api drizzle-api
 
-echo "==> waiting for APIs"
-for url in http://localhost:3001/health http://localhost:3002/health; do
-  for i in {1..60}; do
-    if curl -sf "$url" >/dev/null; then break; fi
-    sleep 2
-  done
-  curl -sf "$url" >/dev/null || { echo "API never became healthy: $url"; exit 1; }
-done
-
-echo "==> seeding (idempotent)"
-DATABASE_URL_PRISMA="postgresql://bench:bench@localhost:5432/bench_prisma" \
-DATABASE_URL_TYPEORM="postgresql://bench:bench@localhost:5432/bench_typeorm" \
+DATABASE_URL_PRISMA="$HOST_DB/$PRISMA_DB" \
+DATABASE_URL_PRISMA8="$HOST_DB/$PRISMA8_DB" \
+DATABASE_URL_TYPEORM="$HOST_DB/$TYPEORM_DB" \
+DATABASE_URL_DRIZZLE="$HOST_DB/$DRIZZLE_DB" \
 pnpm seed
 
-run_scenario() {
-  local orm="$1"
-  local scenario="$2"
-  local base_url="$3"
-  echo "==> [$orm] $scenario"
-  docker compose run --rm \
-    -e BASE_URL="$base_url" \
-    -e ORM="$orm" \
-    -e SCENARIO="$scenario" \
-    -e K6_PROMETHEUS_RW_SERVER_URL=http://prometheus:9090/api/v1/write \
-    -e K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM=true \
-    k6 "k6 run -o experimental-prometheus-rw --summary-export=/results/${orm}-${scenario}-$(date +%s).json /scripts/scenarios.js"
-  # cooldown between runs
-  sleep 10
-}
-
-# vacuum analyze before measuring
-echo "==> VACUUM ANALYZE"
-docker compose exec -T postgres psql -U bench -d bench_prisma -c "VACUUM ANALYZE"
-docker compose exec -T postgres psql -U bench -d bench_typeorm -c "VACUUM ANALYZE"
-
-for ((r = 1; r <= RUNS; r++)); do
-  echo "===== RUN $r/$RUNS ====="
-  for s in "${SCENARIOS[@]}"; do
-    # alternate to avoid systematic cache bias
-    run_scenario prisma  "$s" "http://prisma-api:3001"
-    run_scenario typeorm "$s" "http://typeorm-api:3002"
-  done
+for db in "$PRISMA_DB" "$PRISMA8_DB" "$TYPEORM_DB" "$DRIZZLE_DB"; do
+  docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$db" -qc "VACUUM ANALYZE"
 done
 
-echo "==> generating report"
-pnpm report
+docker compose --profile bench run --rm --build -e GROUP=reads k6-runner
 
-echo "==> done. open http://localhost:3030 (Grafana, anonymous Admin)"
+docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "COPY (SELECT $COLUMNS_SQL FROM bench_runs WHERE reference_rps IS NOT NULL ORDER BY ran_at) TO STDOUT CSV HEADER" > "$OUT"
+KNOWN_REFERENCE_RPS=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qtA \
+  -c "SELECT floor(max(reference_rps))::int FROM bench_runs")
+export KNOWN_REFERENCE_RPS
+docker compose stop
+
+scripts/bench-writes.sh
+pnpm report

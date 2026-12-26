@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { PrismaService } from './prisma.service';
 
@@ -77,7 +78,7 @@ export class BenchController {
     const ids = posts.map((p: { id: number }) => p.id);
     const rows: any[] = await this.prisma.$queryRawUnsafe(
       `SELECT * FROM (
-         SELECT c.*, ROW_NUMBER() OVER (PARTITION BY c."postId" ORDER BY c."createdAt" DESC) rn
+         SELECT c.*, ROW_NUMBER() OVER (PARTITION BY c."postId" ORDER BY c."createdAt" DESC)::int rn
          FROM "Comment" c WHERE c."postId" = ANY($1::int[])
        ) t WHERE rn <= 3`,
       ids,
@@ -169,7 +170,7 @@ export class BenchController {
   // 11. Delete - bulk delete by predicate (idempotent: insert N then delete N)
   @Post('posts/delete-by-author/:id')
   async deleteByAuthor(@Param('id', ParseIntPipe) id: number) {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     await this.prisma.post.createMany({
       data: Array.from({ length: 5 }, (_, i) => ({
         title: `del-${id}-${stamp}-${i}`,
