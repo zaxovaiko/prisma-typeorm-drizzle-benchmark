@@ -49,6 +49,27 @@ services:
         limits:
           memory: 1G
 
+  prisma-named-api:
+    build:
+      context: ./apps/prisma-api
+    environment:
+      NODE_ENV: production
+      NAMED_STATEMENTS: "true"
+      PORT: ${PRISMA_NAMED_API_PORT:-3005}
+      DATABASE_URL: ${DATABASE_URL_PRISMA}
+      DB_POOL_SIZE: ${DB_POOL_SIZE}
+    ports:
+      - "${PRISMA_NAMED_API_PORT:-3005}:${PRISMA_NAMED_API_PORT:-3005}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cpuset: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    profiles: ["prepared"]
+
   typeorm-api:
     build:
       context: ./apps/typeorm-api
@@ -163,6 +184,7 @@ services:
     cpuset: "4-5"
     environment:
       PRISMA_API_URL: http://prisma-api:${PRISMA_API_PORT}
+      PRISMA_NAMED_API_URL: http://prisma-named-api:${PRISMA_NAMED_API_PORT:-3005}
       PRISMA8_API_URL: http://prisma8-api:${PRISMA8_API_PORT}
       TYPEORM_API_URL: http://typeorm-api:${TYPEORM_API_PORT}
       DRIZZLE_API_URL: http://drizzle-api:${DRIZZLE_API_PORT}

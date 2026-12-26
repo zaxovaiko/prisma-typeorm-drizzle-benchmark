@@ -33,6 +33,23 @@ Median p95 in ms over 3 runs, lower is better. Min-max, throughput and memory ar
 - Prisma 8 had the highest peak RSS in all 12 scenarios.
 - Where the min-max ranges overlap, treat it as a tie. TypeORM and Drizzle overlap in most of the scenarios.
 
+### With prepared queries
+
+The table above uses the plain clients. Prisma 8 and Drizzle can also build a query once and reuse it, and Prisma 7 can send named statements through `statementNameGenerator` in `@prisma/adapter-pg`. Six read scenarios were measured again with all variants on one database, median requests per second over 3 runs, higher is better:
+
+| Scenario | Prisma 7 | Prisma 7 named | Prisma 8 | Prisma 8 prepared | TypeORM | Drizzle | Drizzle prepared |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| simple-lookup | 9155 | 9303 | 5651 | 6670 | 10249 | 7294 | 16328 |
+| relations | 5290 | 5451 | 1771 | 3737 | 4180 | 2043 | 8568 |
+| pagination | 1096 | 1186 | 570 | 715 | 604 | 1131 | 1423 |
+| deep-nested | 40 | 48 | 158 | 177 | 330 | 434 | 544 |
+| cursor | 3127 | 3125 | 1439 | 1500 | 3200 | 3159 | 4413 |
+| complex-filter | 2995 | 2899 | 1338 | 1580 | 3239 | 2911 | 4985 |
+
+With `db.prepare` and the SQL builder instead of the ORM client, Prisma 8 reaches 8038 on `simple-lookup`. The named Prisma 7 runs were added after the others, on the same database and behind the same machine check.
+
+CPU time per request for the API and Postgres is in `results/local-cpu.csv` (single 5 second runs, `scripts/cpu-per-request.py`), and CPU profiles of the API process are in `results/local-cpu-profile.txt` (3 seconds each, `scripts/cpu-profile.mjs`).
+
 ## Run it
 
 ```bash
@@ -42,6 +59,8 @@ pnpm bench
 ```
 
 It seeds 2,000 users, 20,000 posts and 100,000 comments, runs everything and rebuilds `RESULTS.md` and `RESULTS.html`. Set `POSTGRES_HOST_PORT` if 5432 is taken. The Docker VM needs at least 6 CPUs. On an idle machine it takes a bit over an hour. On a busy one it takes much longer, because noisy measurements are thrown away and repeated.
+
+`pnpm bench:prepared` runs the prepared-query comparison and writes `results/local-prepared.csv`.
 
 `pnpm up` starts the four APIs with Prometheus and Grafana (http://localhost:3030) if you want to look around.
 

@@ -10,7 +10,8 @@ const METRICS = ['avg_ms', 'p50_ms', 'p95_ms', 'p99_ms', 'rps', 'fail_pct', 'pea
 
 type Metric = (typeof METRICS)[number];
 type Orm = 'prisma' | 'prisma8' | 'typeorm' | 'drizzle';
-type Row = { orm: Orm; scenario: string } & Record<Metric, number>;
+type Variant = Orm | 'prisma-named' | 'prisma8-prepared' | 'prisma8-sql' | 'drizzle-prepared';
+type Row = { orm: Variant; scenario: string } & Record<Metric, number>;
 
 const ORM_COLORS: Record<Orm, string> = {
   prisma: '#5a67d8',
@@ -30,22 +31,29 @@ const CHART_TITLES: Record<Metric, { title: string; unit: string }> = {
 };
 
 const ORMS = ['prisma', 'prisma8', 'typeorm', 'drizzle'] as const satisfies readonly Orm[];
-const ORM_LABELS: Record<Orm, string> = {
+const VARIANTS = [
+  'prisma', 'prisma-named', 'prisma8', 'prisma8-prepared', 'prisma8-sql', 'typeorm', 'drizzle', 'drizzle-prepared',
+] as const satisfies readonly Variant[];
+const VARIANT_LABELS: Record<Variant, string> = {
   prisma: 'Prisma 7',
   prisma8: 'Prisma 8',
   typeorm: 'TypeORM',
   drizzle: 'Drizzle',
+  'prisma-named': 'Prisma 7 named statements',
+  'prisma8-prepared': 'Prisma 8 prepared',
+  'prisma8-sql': 'Prisma 8 prepared SQL builder',
+  'drizzle-prepared': 'Drizzle prepared',
 };
 const ROOT = join(__dirname, '..');
 const RESULT_FILES = ['local-reads.csv', 'local-writes.csv'] as const;
 
-const isOrm = (value: string): value is Orm => ORMS.some((orm) => orm === value);
+const isVariant = (value: string): value is Variant => VARIANTS.some((variant) => variant === value);
 
 const parseRow = (names: string[], line: string): Row => {
   const cells = line.split(',');
   const cell = (name: string) => cells[names.indexOf(name)] ?? '';
   const orm = cell('orm');
-  if (!isOrm(orm)) throw new Error(`Unknown ORM in results: ${orm}`);
+  if (!isVariant(orm)) throw new Error(`Unknown ORM in results: ${orm}`);
   const metric = (name: Metric) => Number(cell(name));
   return {
     orm,
@@ -75,28 +83,31 @@ const median = (values: number[]) => {
 
 const main = () => {
   const rows = RESULT_FILES.flatMap(readRuns);
+  const preparedRows = readRuns('local-prepared.csv');
 
-  const values = (orm: Orm, s: string, m: Metric) =>
-    rows.filter((r) => r.orm === orm && r.scenario === s).map((r) => r[m]);
+  const values = (orm: Variant, s: string, m: Metric, from = rows) =>
+    from.filter((r) => r.orm === orm && r.scenario === s).map((r) => r[m]);
 
   const lookup = (orm: Orm, s: string, m: Metric) => {
     const found = values(orm, s, m);
     return found.length === 0 ? null : median(found);
   };
 
-  const cell = (orm: Orm, s: string, m: Metric) => {
-    const found = values(orm, s, m);
+  const cell = (orm: Variant, s: string, m: Metric, from = rows) => {
+    const found = values(orm, s, m, from);
     if (found.length === 0) return 'n/a';
     return `${median(found).toFixed(0)} (${Math.min(...found).toFixed(0)}-${Math.max(...found).toFixed(0)})`;
   };
 
-  const table = (m: Metric, title: string) =>
+  const table = (m: Metric, title: string, orms: readonly Variant[] = ORMS, from = rows) =>
     [
       `## ${title}`,
       '',
-      `| Scenario | ${ORMS.map((orm) => ORM_LABELS[orm]).join(' | ')} |`,
-      `|---|${ORMS.map(() => '---:').join('|')}|`,
-      ...SCENARIOS.map((s) => `| ${s} | ${ORMS.map((orm) => cell(orm, s, m)).join(' | ')} |`),
+      `| Scenario | ${orms.map((orm) => VARIANT_LABELS[orm]).join(' | ')} |`,
+      `|---|${orms.map(() => '---:').join('|')}|`,
+      ...SCENARIOS.filter((s) => from.some((r) => r.scenario === s)).map(
+        (s) => `| ${s} | ${orms.map((orm) => cell(orm, s, m, from)).join(' | ')} |`,
+      ),
       '',
     ].join('\n');
 
@@ -110,6 +121,8 @@ const main = () => {
       table('p95_ms', 'p95 latency, ms'),
       table('rps', 'Requests per second'),
       table('peak_rss_mb', 'Peak RSS, MB'),
+      table('rps', 'Prepared queries, requests per second', VARIANTS, preparedRows),
+      table('p95_ms', 'Prepared queries, p95 latency, ms', VARIANTS, preparedRows),
     ].join('\n'),
   );
 

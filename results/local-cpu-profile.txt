@@ -1,0 +1,96 @@
+== prisma8 cursor
+23.0% (garbage collector) | 20.4% @prisma/orm-framework | 18.8% @prisma/orm-family-sql | 9.4% express | 7.7% @prisma/orm-target-postgres | 4.7% node | 3.9% runMicrotasks | 3.1% writev | 1.9% (program)
+   23.0% (garbage collector) :0
+   11.1% readWritten dist/codec-DP814eQN.mjs:218
+   5.8% stringify lib/response.js:1029
+   3.9% runMicrotasks :0
+   3.1% writev :0
+   3.0% send lib/response.js:125
+   2.8% decodeRow dist/exports-DCEL1nbI-NrQMVxvv.mjs:984
+   2.4% streamDecodedRows dist/exports-DCEL1nbI-NrQMVxvv.mjs:2146
+   2.1% isoYearText dist/data-types-DHrcwUfD-4mUQG5mc.mjs:175
+   1.9% (program) :0
+   1.7% decodeField dist/exports-DCEL1nbI-NrQMVxvv.mjs:916
+   1.7% printed dist/codec-DP814eQN.mjs:306
+   1.5% position dist/codec-DP814eQN.mjs:293
+   1.5% utf8Slice :0
+== prisma8/prepared cursor
+23.3% (garbage collector) | 22.4% @prisma/orm-framework | 13.3% @prisma/orm-family-sql | 12.9% @prisma/orm-target-postgres | 7.0% express | 4.8% runMicrotasks | 4.0% node | 3.6% writev | 1.8% (program)
+   23.3% (garbage collector) :0
+   11.7% readWritten dist/codec-DP814eQN.mjs:218
+   6.2% stringify lib/response.js:1029
+   5.6% isoYearText dist/data-types-DHrcwUfD-4mUQG5mc.mjs:175
+   4.8% runMicrotasks :0
+   4.6% decodeRow dist/exports-DCEL1nbI-NrQMVxvv.mjs:984
+   3.6% writev :0
+   3.0% streamDecodedRows dist/exports-DCEL1nbI-NrQMVxvv.mjs:2146
+   1.8% (program) :0
+   1.7% printed dist/codec-DP814eQN.mjs:306
+   1.7% position dist/codec-DP814eQN.mjs:293
+   1.5% utf8Slice :0
+   1.4% dateTimeStoredText dist/codec-DP814eQN.mjs:324
+   1.2% decodeDate dist/codecs-BpE2KjzO-iEUXOJLr.mjs:468
+== prisma8 relations
+30.0% @prisma/orm-family-sql | 24.9% (garbage collector) | 9.4% node | 8.7% @prisma/orm-framework | 8.4% @prisma/orm-target-postgres | 4.2% writev | 3.5% express | 2.3% runMicrotasks | 1.8% (program)
+   24.9% (garbage collector) :0
+   4.9% encode node:internal/encoding:355
+   4.3% readWritten dist/codec-DP814eQN.mjs:218
+   4.2% writev :0
+   3.1% JsonValueProjection dist/ast-CqPszrbb.mjs:73
+   2.3% runMicrotasks :0
+   2.1% stringify lib/response.js:1029
+   1.8% (program) :0
+   1.8% quoteIdentifier dist/sql-utils-DQph6sCU-Bawb6dgd.mjs:27
+   1.8% #installAggregateReducers dist/orm-client.mjs:9626
+   1.5% decodeIncludeAggregate dist/exports-DCEL1nbI-NrQMVxvv.mjs:897
+   1.4% buildIncludeChildRowsSelect dist/orm-client.mjs:3330
+   1.2% structuredClone worker/js_transferable:113
+   1.1% decodeIncludedStorageRow dist/orm-client.mjs:4226
+== prisma8/prepared relations
+27.5% (garbage collector) | 16.5% @prisma/orm-family-sql | 15.8% @prisma/orm-framework | 7.3% writev | 6.2% @prisma/orm-target-postgres | 5.4% express | 5.2% runMicrotasks | 5.1% node | 2.3% pg
+   27.5% (garbage collector) :0
+   7.8% readWritten dist/codec-DP814eQN.mjs:218
+   7.3% writev :0
+   5.2% runMicrotasks :0
+   4.2% stringify lib/response.js:1029
+   3.3% fold dist/types-C2TzkYK4-DTJI2iF8.mjs:471
+   2.4% decodeIncludeAggregate dist/exports-DCEL1nbI-NrQMVxvv.mjs:897
+   1.9% (program) :0
+   1.8% isoYearText dist/data-types-DHrcwUfD-4mUQG5mc.mjs:175
+   1.8% decode dist/orm-client.mjs:4075
+   1.4% printed dist/codec-DP814eQN.mjs:306
+   1.3% boundPosition dist/codec-DP814eQN.mjs:314
+   1.0% decodeIncludedColumnValue dist/orm-client.mjs:4278
+   1.0% anon dist/data-types-DHrcwUfD-4mUQG5mc.mjs:895
+== prisma cursor
+26.2% (garbage collector) | 19.8% @prisma/client | 18.2% express | 7.4% node | 5.2% writev | 4.3% utf8Slice | 3.4% (program) | 2.7% pg | 2.4% pg-protocol
+   26.2% (garbage collector) :0
+   15.1% stringify lib/response.js:1029
+   5.2% writev :0
+   4.3% utf8Slice :0
+   3.4% (program) :0
+   2.8% anon runtime/client.js:11
+   2.6% Zs runtime/client.js:11
+   2.3% handle lib/application.js:152
+   2.0% vp runtime/client.js:11
+   1.8% anon :0
+   1.7% update :0
+   1.6% de runtime/client.js:11
+   1.6% Fp runtime/client.js:11
+   1.4% Tp runtime/client.js:11
+== drizzle/prepared cursor
+24.2% express | 22.8% (garbage collector) | 10.6% node | 8.6% writev | 8.4% drizzle-orm | 4.8% utf8Slice | 4.4% pg-protocol | 4.0% pg | 2.5% update
+   22.8% stringify lib/response.js:1029
+   22.8% (garbage collector) :0
+   8.6% writev :0
+   4.8% utf8Slice :0
+   4.1% textToDateWithTz pg-core/codecs.cjs:118
+   3.4% mapRelationalRowFromArrays drizzle-orm/relations.cjs:253
+   2.5% update :0
+   2.5% (program) :0
+   2.1% parseDataRowMessage dist/parser.js:228
+   1.9% toString node:buffer:921
+   1.5% anon :0
+   1.3% addFields lib/result.js:82
+   1.2% utf8Write node:internal/buffer:988
+   1.2% _parseRowAsArray lib/result.js:50
